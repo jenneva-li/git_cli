@@ -11,19 +11,27 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-include_directories(include)
-file(GLOB SRC_FILES "src/*.cpp")
-
-add_executable(git_cli main.cpp ${SRC_FILES})
-
 find_package(ZLIB REQUIRED)
-target_link_libraries(git_cli PRIVATE ZLIB::ZLIB)
+
+add_library(git_cli_lib
+    src/config.cpp
+    src/blob.cpp
+    src/commit.cpp
+    src/tree.cpp
+    src/object.cpp
+    src/repository.cpp
+)
+
+target_include_directories(git_cli_lib PUBLIC include)
+target_link_libraries(git_cli_lib PUBLIC ZLIB::ZLIB)
+
+add_executable(git_cli main.cpp)
+
+target_link_libraries(git_cli PRIVATE git_cli_lib)
 
 install(TARGETS git_cli RUNTIME DESTINATION bin)
 
-# -------------------------
-# Tests (optional)
-# -------------------------
+# Tests
 option(BUILD_TESTING "Build unit tests" ON)
 
 if(BUILD_TESTING)
@@ -39,10 +47,15 @@ if(BUILD_TESTING)
 
     file(GLOB TEST_FILES "tests/*.cpp")
 
-    add_executable(git_cli_tests ${TEST_FILES} ${SRC_FILES})
-    target_include_directories(git_cli_tests PRIVATE include)
-    target_link_libraries(git_cli_tests PRIVATE gtest_main ZLIB::ZLIB)
+    add_executable(git_cli_tests ${TEST_FILES})
+
+    target_link_libraries(git_cli_tests
+        PRIVATE
+            git_cli_lib
+            gtest_main
+    )
 
     include(GoogleTest)
     gtest_discover_tests(git_cli_tests)
+
 endif()
