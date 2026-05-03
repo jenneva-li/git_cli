@@ -1,114 +1,100 @@
-#include <iostream>
-#include <fstream>
-#include <filesystem>
-#include <stdexcept>
-#include <vector>
-
 #include "repository.h"
-#include "configParser.h"
 
-namespace fs = std::filesystem;
+#include <filesystem>
+#include <fstream>
+#include <optional>
+#include <stdexcept>
 
-ConfigParser GitRepository::config;
+#include "config.h"
 
-GitRepository::GitRepository(const fs::path& path, bool force) {
-    worktree = path;
-    gitdir = path / ".git";
+GitRepository::GitRepository(const std::filesystem::path &path) : worktree_(path), gitdir_(path / ".git") {}
 
-    if (!force && !fs::is_directory(gitdir)) {
-        throw std::runtime_error("Not a Git repository: " + path.string());
-    }
-    configFile = repo_file(*this, "config");
+GitRepository GitRepository::repo_init(const std::filesystem::path &path) {
+  if (std::filesystem::exists(path / ".git")) { return GitRepository::repo_open(path); }
 
-    if(fs::exists(configFile)){
-        config.load(configFile);
-    }
-    else if(!force) {
-        throw std::runtime_error("Configuration file missing");
-    }
-    if (!force){
-        std::string version = config.get("core", "repositoryformatversion");
-        if (version != "0") {
-            throw std::runtime_error("Unsupported repository format version: " + version);
-        }
-    }
+  if (std::filesystem::exists(path) && !std::filesystem::is_directory(path)) {
+    throw std::runtime_error("fatal: cannot initialize repository at '" + path.string() + "': Not a directory");
+  }
+
+  GitRepository repo(path);
+
+  std::filesystem::create_directories(repo.worktree_);
+  std::filesystem::create_directories(repo.gitdir_);
+  std::filesystem::create_directories(repo.gitdir_ / "objects");
+  std::filesystem::create_directories(repo.gitdir_ / "refs/heads");
+
+  std::ofstream(repo.git_file_path("HEAD", true)) << "ref: refs/heads/main\n";
+
+  std::ofstream(repo.git_file_path("config", true)) << repo.config_.repo_default_config() << "\n";
+
+  return repo;
 }
 
+GitRepository GitRepository::repo_open(const std::filesystem::path &path) {
+  GitRepository repo(path);
 
-fs::path GitRepository::repo_dir(const GitRepository& repo, const fs::path& subpath, bool mkdir) {
-    fs::path dir = repo.gitdir / subpath;
+  if (!std::filesystem::is_directory(repo.gitdir_)) {
+    throw std::runtime_error("fatal: not a git repository: " + path.string());
+  }
 
-    if (fs::exists(dir)) {
-        if (!fs::is_directory(dir)) {
-            throw std::runtime_error("Not a directory: " + dir.string());
-        }
-    } else if (mkdir) {
-        fs::create_directories(dir);
-    } else {
-        throw std::runtime_error("Directory does not exist: " + dir.string());
-    }
+  repo.load_config(false);
+  repo.repo_validate(false);
 
-    return dir;
+  return repo;
 }
 
-fs::path GitRepository::repo_file(const GitRepository& repo, const fs::path& file, bool mkdir) {
-    fs::path parent = file.parent_path();
-    if (!parent.empty()) {
-        repo_dir(repo, parent, mkdir);
-    }
-    return repo.gitdir / file;
+std::optional<GitRepository> GitRepository::repo_find(const std::filesystem::path &path) {
+  std::filesystem::path current = path;
+
+  while (true) {
+    if (std::filesystem::is_directory(current / ".git")) { return GitRepository::repo_open(current); }
+
+    if (current == current.root_path()) { return std::nullopt; }
+
+    current = current.parent_path();
+  }
 }
 
-GitRepository GitRepository::repo_create(const fs::path& path) {
-    auto repo = GitRepository(path, true);
-    if (fs::exists(repo.worktree)) {
-        if (!fs::is_directory(repo.worktree))
-            throw std::runtime_error("Not a directory: " + path.string());
-        if (!fs::is_empty(repo.worktree))
-            throw std::runtime_error("Directory not empty: " + path.string());
-    } 
-    else {
-        fs::create_directories(path);
-    }
+std::filesystem::path GitRepository::git_file_path(const std::filesystem::path &path, bool mkdir) const {
+  auto full = gitdir_ / path;
 
-    std::vector<std::string> dirs = {
-        "branches", "objects", "refs/tags", "refs/heads"
-    };
-    for (size_t i = 0; i < dirs.size(); i++) {
-        repo_dir(repo, dirs[i], true);
+  if (mkdir) {
+    std::filesystem::create_directories(full.parent_path());
+  } else {
+    if (!std::filesystem::exists(full.parent_path())) {
+      throw std::runtime_error("fatal: missing directory for file '" + full.string() + "'");
     }
-    // Write description
-    {
-        std::ofstream fd(repo_file(repo, "description"));
-        fd << "Unnamed repository; edit this file 'description' to name the repository." << std::endl;
-    }
-    // Write HEAD
-    {
-        std::ofstream fh(repo_file(repo, "HEAD"));
-        fh << "ref: refs/heads/master" << std::endl;
-    }
-    // Write config
-    {
-        std::ofstream fc(repo_file(repo, "config"));
-        std::string defaultConfig = repo.config.repo_default_config();
-        fc << defaultConfig<< std::endl;
-    }
-    return repo;
+  }
+
+  return full;
 }
 
-GitRepository GitRepository::repo_find(const fs::path& path, bool required) {
-    fs::path gitdir = path / ".git";
-    if (fs::is_directory(gitdir)) {
-        return GitRepository(path);
-    }
-    fs::path parent = path.parent_path();
-    if(path==parent) {
-        if(required) {
-            throw std::runtime_error("No Git repository found");
-        }
-        else {
-            return GitRepository(fs::path());
-        }
-    }
-    return repo_find(parent, required);
+std::filesystem::path GitRepository::git_dir_path(const std::filesystem::path &path, bool mkdir) const {
+  auto full = gitdir_ / path;
+
+  if (!std::filesystem::exists(full)) {
+    if (!mkdir) { throw std::runtime_error("fatal: missing directory: '" + full.string() + "'"); }
+    std::filesystem::create_directories(full);
+  }
+  return full;
+}
+
+void GitRepository::load_config(bool force) {
+  auto config = git_file_path("config");
+
+  if (std::filesystem::exists(config)) {
+    config_.load(config);
+  } else if (!force) {
+    throw std::runtime_error("fatal: missing config file: '" + config.string() + "'");
+  }
+}
+
+void GitRepository::repo_validate(bool force) {
+  if (force) return;
+
+  std::string version = config_.get("core", "repositoryformatversion");
+
+  if (version != "0") {
+    throw std::runtime_error("fatal: unsupported repository format version '" + version + "' in config");
+  }
 }
