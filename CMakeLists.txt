@@ -14,6 +14,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 find_package(ZLIB REQUIRED)
 
 add_library(git_cli_lib
+    include/sha1/sha1.cpp
     src/config.cpp
     src/blob.cpp
     src/commit.cpp
