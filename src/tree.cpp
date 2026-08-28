@@ -4,8 +4,8 @@
 #include <vector>   
 #include <array>
 
-#include "gitTree.h"
-#include "gitBlob.h"
+#include "tree.h"
+#include "blob.h"
 
 std::pair<size_t, GitTreeEntry> GitTree::parse_single_tree(const std::vector<unsigned char>& data, size_t pos) {
     GitTreeEntry entry;

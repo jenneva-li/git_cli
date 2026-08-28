@@ -1,29 +1,36 @@
 #ifndef REPOSITORY_H
 #define REPOSITORY_H
 
-#include <string>
 #include <filesystem>
+#include <optional>
+#include <string>
 
-#include "configParser.h"
+#include "config.h"
 
-namespace fs = std::filesystem;
+class GitRepository {
+ public:
+  static GitRepository repo_init(const std::filesystem::path& path);
+  static GitRepository repo_open(const std::filesystem::path& path);
+  static std::optional<GitRepository> repo_find(const std::filesystem::path& path);
 
-class GitRepository
-{
-public:
-    GitRepository(const fs::path &path, bool force = false);
-    static ConfigParser config;
-    static GitRepository repo_create(const fs::path &path);
-    static fs::path repo_file(const GitRepository &repo, const fs::path &file, bool mkdir = false);
-    static GitRepository repo_find(const fs::path &path=".", bool required = true);
-    fs::path get_gitdir() const {
-        return gitdir;
-    }
-protected:
-    fs::path worktree;
-    fs::path gitdir;
-    fs::path configFile;
-    static fs::path repo_dir(const GitRepository &repo, const fs::path &dir, bool mkdir = false);
+  const std::filesystem::path& get_worktree() const { return worktree_; }
+  const std::filesystem::path& get_gitdir() const { return gitdir_; }
+
+  std::filesystem::path git_file_path(const std::filesystem::path& path, bool mkdir = false) const;
+  std::filesystem::path git_dir_path(const std::filesystem::path& path, bool mkdir = false) const;
+
+  Config& get_config() { return config_; }
+
+ private:
+  GitRepository(const std::filesystem::path& path);
+
+  void load_config(bool force);
+  void repo_validate(bool force);
+
+ private:
+  std::filesystem::path worktree_;
+  std::filesystem::path gitdir_;
+  Config config_;
 };
 
-#endif // REPOSITORY_H
+#endif

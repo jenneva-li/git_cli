@@ -10,10 +10,26 @@
 
 #include "repository.h"
 #include "object.h"
-#include "gitCommit.h"
-#include "gitTree.h"
+#include "commit.h"
+#include "tree.h"
 
 namespace fs = std::filesystem;
+
+namespace {
+
+GitRepository require_repository(const fs::path& start_path) {
+  auto repo = GitRepository::repo_find(start_path);
+
+  if (!repo) {
+    throw std::runtime_error(
+        "fatal: not a git repository (or any parent): " +
+        start_path.string());
+  }
+
+  return *repo;
+}
+
+}  // namespace
 
 int cmd_init(const std::vector<std::string> &args) {
     if (args.size() < 1) {
@@ -21,7 +37,7 @@ int cmd_init(const std::vector<std::string> &args) {
         return 1;
     }
     fs::path repo_path = fs::current_path();
-    GitRepository::repo_create(repo_path);
+    GitRepository::repo_init(repo_path);
     return 0;
 }
 
@@ -34,7 +50,7 @@ int cmd_cat_file(const std::vector<std::string> &args) {
     const std::string &object = args[3];
     
     try {
-        GitRepository repo = GitRepository::repo_find(fs::current_path(), true);
+        GitRepository repo = require_repository(fs::current_path());
         std::string obj_name = find_object(repo, object);
         std::shared_ptr<GitObject> obj = read_object(repo, obj_name);
         if (type == "-p") {
@@ -80,7 +96,7 @@ int cmd_hash_object(const std::vector<std::string> &args) {
     }
 
     try {
-        GitRepository repo = GitRepository::repo_find(fs::current_path(), true);
+        GitRepository repo = require_repository(fs::current_path());
         if (!fs::exists(file) || !fs::is_regular_file(file)) {
             throw std::runtime_error("File not found: " + file.string());
         }
@@ -134,7 +150,7 @@ int cmd_log(const std::vector<std::string> &args) {
     const std::string &commit = args[2];
     
     try {
-        GitRepository repo = GitRepository::repo_find(fs::current_path(), true);
+        GitRepository repo = require_repository(fs::current_path());
         std::string obj_name = find_object(repo, commit);
         std::shared_ptr<GitObject> obj = read_object(repo, obj_name);
         if (obj->get_type() != "commit") {
@@ -181,7 +197,7 @@ int cmd_ls_tree(const std::vector<std::string> &args) {
         }
     }
    
-    GitRepository repo = GitRepository::repo_find(fs::current_path(), true);
+    GitRepository repo = require_repository(fs::current_path());
     std::string tree_sha = find_object(repo, treeish);
     auto obj = read_object(repo, tree_sha);
     if (obj->get_type() != "tree") {
@@ -221,7 +237,7 @@ int cmd_checkout(const std::vector<std::string> &args) {
         branch_path = fs::current_path();
     }
 
-    GitRepository repo = GitRepository::repo_find(fs::current_path(), true);
+    GitRepository repo = require_repository(fs::current_path());
     std::string sha = branch_sha(repo, branch);
     std::shared_ptr<GitObject> obj = read_object(repo, sha);
 
